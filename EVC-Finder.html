@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Victoria EVC Finder - Native Vegetation Map</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+        
+        #map {
+            height: 100vh;
+            width: 100%;
+        }
+        
+        .info-panel {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: white;
+            padding: 15px;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            z-index: 1000;
+            max-width: 320px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        
+        .info-panel h3 {
+            margin-top: 0;
+            color: #2c5f2d;
+        }
+        
+        .search-box {
+            margin: 10px 0;
+        }
+        
+        .search-box input {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #2c5f2d;
+            border-radius: 4px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        
+        .search-box button {
+            width: 100%;
+            padding: 10px;
+            background-color: #2c5f2d;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 5px;
+            font-size: 14px;
+        }
+        
+        .search-box button:hover {
+            background-color: #1e4620;
+        }
+        
+        .info-panel button.reset-btn {
+            width: 100%;
+            padding: 8px;
+            background-color: #666;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 10px;
+            font-size: 12px;
+        }
+        
+        .info-panel button.reset-btn:hover {
+            background-color: #444;
+        }
+        
+        .layer-toggle {
+            margin: 5px 0;
+        }
+        
+        .layer-toggle label {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        
+        .layer-toggle input {
+            margin-right: 8px;
+        }
+        
+        .section-title {
+            font-weight: bold;
+            margin-top: 15px;
+            margin-bottom: 8px;
+            color: #2c5f2d;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 5px;
+        }
+        
+        .evc-info {
+            background: #f0f8f0;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+            font-size: 12px;
+        }
+        
+        .evc-info strong {
+            color: #2c5f2d;
+        }
+        
+        .loading {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+        }
+        
+        .plant-list-section {
+            background: #fff9e6;
+            border: 1px solid #f0c419;
+            border-radius: 4px;
+            margin-top: 10px;
+            padding: 10px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        
+        .plant-list-toggle {
+            background: #2c5f2d;
+            color: white;
+            border: none;
+            padding: 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 10px;
+            font-size: 13px;
+        }
+        
+        .plant-list-toggle:hover {
+            background: #1e4620;
+        }
+        
+        .plant-item {
+            padding: 8px;
+            margin: 5px 0;
+            background: white;
+            border-left: 3px solid #2c5f2d;
+            font-size: 12px;
+        }
+        
+        .plant-item.threatened {
+            border-left-color: #d32f2f;
+            background: #ffebee;
+        }
+        
+        .plant-item.endangered {
+            border-left-color: #f57c00;
+            background: #fff3e0;
+        }
+        
+        .plant-scientific {
+            font-style: italic;
+            color: #666;
+        }
+        
+        .plant-status {
+            font-size: 11px;
+            font-weight: bold;
+            margin-top: 3px;
+        }
+        
+        .plant-likelihood {
+            font-size: 11px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    
+    <div class="info-panel">
+        <h3>🌿 Victoria EVC Finder</h3>
+        
+        <div class="search-box">
+            <input type="text" id="addressInput" placeholder="Enter address (e.g., Melbourne VIC)" />
+            <button onclick="searchAddress()">🔍 Find EVC at Address</button>
+        </div>
+        
+        <div id="evcResult"></div>
+        
+        <div class="section-title">Map Layers</div>
+        <div id="layerControls"></div>
+        
+        <button class="reset-btn" onclick="resetView()">Reset View to Victoria</button>
+        
+        <div style="margin-top: 15px; font-size: 11px; color: #888;">
+            Data: Victorian Government<br>
+            Click anywhere on map to identify EVC
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // Initialize the map centered on Victoria
+        const map = L.map('map').setView([-37.8136, 144.9631], 7);
+        
+        // Add base map (OpenStreetMap)
+        const baseLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors',
+            maxZoom: 19
+        }).addTo(map);
+        
+        // WMS base URL
+        const wmsBaseUrl = 'https://opendata.maps.vic.gov.au/geoserver/wms';
+        
+        // Define available layers with user-friendly names
+        const availableLayers = {
+            'Native Vegetation 1750 (EVC)': {
+                layer: 'open-data-platform:nv1750_evcbcs',
+                opacity: 0.7,
+                active: true
+            },
+            'LGA Boundaries': {
+                layer: 'open-data-platform:ad_lga_area_polygon',
+                opacity: 0.6,
+                active: false
+            },
+            'Localities': {
+                layer: 'open-data-platform:ad_locality_area_polygon',
+                opacity: 0.5,
+                active: false
+            },
+            'Bushfire Prone Areas': {
+                layer: 'open-data-platform:bushfire_prone_area',
+                opacity: 0.4,
+                active: false
+            },
+            'Catchment Basins': {
+                layer: 'open-data-platform:basin100',
+                opacity: 0.5,
+                active: false
+            }
+        };
+        
+        // Store WMS layer references
+        const wmsLayers = {};
+        let searchMarker = null;
+        
+        // Create layer controls
+        const layerControlsDiv = document.getElementById('layerControls');
+        
+        Object.keys(availableLayers).forEach(layerName => {
+            const layerInfo = availableLayers[layerName];
+            
+            // Create WMS layer
+            wmsLayers[layerName] = L.tileLayer.wms(wmsBaseUrl, {
+                layers: layerInfo.layer,
+                format: 'image/png',
+                transparent: true,
+                opacity: layerInfo.opacity,
+                attribution: 'Victorian Government Open Data'
+            });
+            
+            // Create checkbox control
+            const toggleDiv = document.createElement('div');
+            toggleDiv.className = 'layer-toggle';
+            
+            const label = document.createElement('label');
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.id = `layer-${layerName}`;
+            checkbox.checked = layerInfo.active;
+            
+            checkbox.addEventListener('change', function() {
+                if (this.checked) {
+                    wmsLayers[layerName].addTo(map);
+                } else {
+                    map.removeLayer(wmsLayers[layerName]);
+                }
+            });
+            
+            label.appendChild(checkbox);
+            label.appendChild(document.createTextNode(layerName));
+            toggleDiv.appendChild(label);
+            layerControlsDiv.appendChild(toggleDiv);
+            
+            // Add to map if active by default
+            if (layerInfo.active) {
+                wmsLayers[layerName].addTo(map);
+            }
+        });
+        
+        // Function to get EVC info at a location
+        async function getEVCInfo(lat, lng) {
+            const bbox = map.getBounds();
+            const size = map.getSize();
+            const point = map.latLngToContainerPoint([lat, lng]);
+            
+            // Build GetFeatureInfo URL
+            const url = `${wmsBaseUrl}?` +
+                `SERVICE=WMS&` +
+                `VERSION=1.3.0&` +
+                `REQUEST=GetFeatureInfo&` +
+                `FORMAT=image/png&` +
+                `TRANSPARENT=true&` +
+                `QUERY_LAYERS=open-data-platform:nv1750_evcbcs&` +
+                `LAYERS=open-data-platform:nv1750_evcbcs&` +
+                `INFO_FORMAT=application/json&` +
+                `I=${Math.round(point.x)}&` +
+                `J=${Math.round(point.y)}&` +
+                `WIDTH=${size.x}&` +
+                `HEIGHT=${size.y}&` +
+                `CRS=EPSG:4326&` +
+                `BBOX=${bbox.getSouth()},${bbox.getWest()},${bbox.getNorth()},${bbox.getEast()}`;
+            
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                console.log('GetFeatureInfo response:', data); // Debug log
+                
+                if (data.features && data.features.length > 0) {
+                    const props = data.features[0].properties;
+                    
+                    console.log('All properties:', props); // Debug log
+                    
+                    // Use the correct field names from the actual API response
+                    return {
+                        evc: props.evc || 'Unknown',
+                        evcCode: props.evc_code || props.evc || 'Unknown',
+                        evcName: props.x_evcname || 'Unknown',
+                        bioregion: props.bioregion || 'Unknown',
+                        bioregionCode: props.bioregion_code || '',
+                        bcs: props.evc_bcs || 'Unknown',
+                        bcsDesc: props.evc_bcs_desc || '',
+                        groupName: props.x_groupname || '',
+                        subgroupName: props.x_subgroupname || '',
+                        hectares: props.hectares || 0,
+                        bioEvc: props.bioevc || '',
+                        vegCode: props.veg_code || '',
+                        govStatus: props.evc_go || '',
+                        govStatusDesc: props.evc_go_desc || '',
+                        allProps: props
+                    };
+                } else {
+                    return null;
+                }
+            } catch (error) {
+                console.error('Error fetching EVC info:', error);
+                return null;
+            }
+        }
+        
+        // Mapping of EVC codes to Melbourne plant database vegetation types
+        // Based on "Pre-colonial plant list for the City of Melbourne" report
+        const evcToVegetationType = {
+            // Beach and Dunes
+            '311': 'Beach and Dunes',  // Berm Grassy Shrubland
+            '2': 'Beach and Dunes',    // Coast Banksia Woodland
+            '879': 'Beach and Dunes',  // Coastal Dune Grassland
+            '160': 'Beach and Dunes',  // Coastal Dune Scrub
+            '163': 'Beach and Dunes',  // Coastal Tussock Grassland
+            
+            // Cliffs and escarpments
+            '895': 'Cliffs and escarpments',  // Escarpment Shrubland
+            
+            // Coastal marshlands and brackish flats
+            '934': 'Coastal marshlands and brackish flats',  // Brackish Grassland
+            '538': 'Coastal marshlands and brackish flats',  // Brackish Herbland
+            '13': 'Coastal marshlands and brackish flats',   // Brackish Sedgeland
+            '656': 'Coastal marshlands and brackish flats',  // Brackish Wetland (Aggregate)
+            '914': 'Coastal marshlands and brackish flats',  // Estuarine Flats Grassland
+            '952': 'Coastal marshlands and brackish flats',  // Estuarine Reedbed
+            '10': 'Coastal marshlands and brackish flats',   // Estuarine Wetland
+            
+            // Freshwater wetland
+            '653': 'Freshwater wetland',  // Aquatic Herbland
+            '647': 'Freshwater wetland',  // Plains Sedgy Wetland
+            '125': 'Freshwater wetland',  // Plains Grassy Wetland
+            '136': 'Freshwater wetland',  // Sedge Wetland
+            '821': 'Freshwater wetland',  // Tall Marsh
+            '932': 'Freshwater wetland',  // Wet Verge Sedgeland
+            
+            // Grasslands and Woodlands on fertile plains
+            '132': 'Grasslands and Woodlands on fertile plains',  // Plains Grassland
+            '55': 'Grasslands and Woodlands on fertile plains',   // Plains Grassy Woodland
+            '649': 'Grasslands and Woodlands on fertile plains',  // Stony Knoll Shrubland
+            '175': 'Grasslands and Woodlands on fertile plains',  // Grassy Woodland
+            
+            // River banks and creeklines
+            '68': 'River banks and creeklines',   // Creekline Grassy Woodland
+            '164': 'River banks and creeklines',  // Creekline Herb-rich Woodland
+            '654': 'River banks and creeklines',  // Creekline Tussock Grassland
+            '641': 'River banks and creeklines',  // Riparian Woodland
+            '707': 'River banks and creeklines',  // Sedgy Swamp Woodland
+            '851': 'River banks and creeklines',  // Stream Bank Shrubland
+            '83': 'River banks and creeklines',   // Swampy Riparian Woodland
+            
+            // Saltmarsh
+            '9': 'Saltmarsh',  // Coastal Saltmarsh (Aggregate)
+            
+            // Saltwater wetland
+            '140': 'Saltwater wetland',  // Mangrove Shrubland
+            '842': 'Saltwater wetland',  // Saline Aquatic Meadow
+            '537': 'Saltwater wetland',  // Brackish Aquatic Herbland
+            
+            // Swamp scrub
+            '953': 'Swamp scrub',  // Estuarine Scrub
+            '53': 'Swamp scrub',   // Swamp Scrub
+            
+            // Wet heathland
+            '191': 'Wet heathland',  // Riparian Scrub
+            '8': 'Wet heathland',    // Wet Heathland
+            
+            // Woodlands and forests on sedimentary hills, valleys and ridges
+            '47': 'Woodlands and forests on sedimentary hills, valleys and ridges',  // Valley Grassy Forest
+            
+            // Woodlands and heathlands on sand
+            '6': 'Woodlands and heathlands on sand',    // Sand Heathland
+            '710': 'Woodlands and heathlands on sand',  // Damp Heathland
+            '793': 'Woodlands and heathlands on sand',  // Damp Heathy Woodland
+            '3': 'Woodlands and heathlands on sand',    // Damp Sands Herb-rich Woodland
+            '48': 'Woodlands and heathlands on sand'    // Heathy Woodland
+        };
+        
+        // Map vegetation type names to field names in the plant database
+        const vegetationTypeToFieldName = {
+            'Beach and Dunes': 'beach_and_dunes',
+            'Cliffs and escarpments': 'cliffs_and_escarpments',
+            'Coastal marshlands and brackish flats': 'coastal_marshlands_and_brackish_flats',
+            'Freshwater wetland': 'freshwater_wetland',
+            'Grasslands and Woodlands on fertile plains': 'grasslands_and_woodlands_on_fertile_plains',
+            'River banks and creeklines': 'river_banks_and_creeklines',
+            'Saltmarsh': 'saltmarsh',
+            'Saltwater wetland': 'saltwater_wetland',
+            'Swamp scrub': 'swamp_scrub',
+            'Wet heathland': 'wet_heathland',
+            'Woodlands and forests on sedimentary hills, valleys and ridges': 'woodlands_and_forests_on_sedimentary_hills',
+            'Woodlands and heathlands on sand': 'woodlands_and_heathlands_on_sand'
+        };
+        
+        // Function to get pre-colonial plant list from Melbourne API
+        async function getPreColonialPlants(evcCode) {
+            try {
+                // Map EVC code to vegetation type
+                const vegetationType = evcToVegetationType[String(evcCode)];
+                
+                if (!vegetationType) {
+                    console.log('No vegetation type mapping for EVC:', evcCode);
+                    return null;
+                }
+                
+                console.log('EVC', evcCode, 'maps to vegetation type:', vegetationType);
+                
+                // First, let's fetch one record to see the actual field names
+                const apiUrl = 'https://data.melbourne.vic.gov.au/api/explore/v2.1/catalog/datasets/pre-colonial-plant-list/records';
+                
+                // Fetch a sample to discover field names
+                const sampleResponse = await fetch(`${apiUrl}?limit=1`);
+                if (!sampleResponse.ok) {
+                    console.error('Failed to fetch sample record');
+                    return null;
+                }
+                
+                const sampleData = await sampleResponse.json();
+                if (!sampleData.results || sampleData.results.length === 0) {
+                    console.error('No sample data returned');
+                    return null;
+                }
+                
+                const sampleRecord = sampleData.results[0];
+                console.log('Sample record fields:', Object.keys(sampleRecord));
+                
+                // Find the correct field name for this vegetation type
+                let vegetationFieldName = null;
+                const possibleNames = [
+                    vegetationType.toLowerCase().replace(/ and /g, '_and_').replace(/ /g, '_'),
+                    vegetationType.toLowerCase().replace(/ /g, '_'),
+                    vegetationType.toLowerCase().replace(/ /g, ''),
+                    vegetationType.replace(/ /g, '_')
+                ];
+                
+                for (const fieldName of Object.keys(sampleRecord)) {
+                    const lowerFieldName = fieldName.toLowerCase();
+                    if (possibleNames.some(name => lowerFieldName.includes(name.substring(0, 15)))) {
+                        vegetationFieldName = fieldName;
+                        console.log('Found vegetation field:', vegetationFieldName);
+                        break;
+                    }
+                }
+                
+                if (!vegetationFieldName) {
+                    console.error('Could not find field for vegetation type:', vegetationType);
+                    console.log('Available fields:', Object.keys(sampleRecord));
+                    return null;
+                }
+                
+                // Now fetch all records with pagination, filtering for likely occurrences
+                // We need to get records where the vegetation field is 2.1, 2.2, 3.1, 3.2, or "-"
+                let allPlants = [];
+                let offset = 0;
+                const limit = 100;
+                let hasMore = true;
+                
+                while (hasMore && allPlants.length < 200) {  // Safety limit of 200 records
+                    const params = new URLSearchParams({
+                        limit: limit.toString(),
+                        offset: offset.toString()
+                    });
+                    
+                    const url = `${apiUrl}?${params.toString()}`;
+                    console.log('Fetching:', url);
+                    
+                    const response = await fetch(url);
+                    
+                    if (!response.ok) {
+                        console.log('Plant API response not OK:', response.status);
+                        break;
+                    }
+                    
+                    const data = await response.json();
+                    
+                    if (!data.results || data.results.length === 0) {
+                        hasMore = false;
+                        break;
+                    }
+                    
+                    // Filter for plants in this vegetation type
+                    const filtered = data.results.filter(record => {
+                        const likelihoodValue = record[vegetationFieldName];
+                        const code = String(likelihoodValue);
+                        // Include codes 2.1, 2.2, 3.1, 3.2, or "-"
+                        return code === '-' || code.startsWith('2.') || code.startsWith('3.');
+                    });
+                    
+                    allPlants = allPlants.concat(filtered);
+                    
+                    // Check if we got fewer than limit records (means we're at the end)
+                    if (data.results.length < limit) {
+                        hasMore = false;
+                    }
+                    
+                    offset += limit;
+                }
+                
+                console.log(`Found ${allPlants.length} plants for ${vegetationType}`);
+                
+                if (allPlants.length === 0) {
+                    return null;
+                }
+                
+                // Sort by likelihood (highest first), then alphabetically
+                allPlants.sort((a, b) => {
+                    const getLikelihood = (record) => {
+                        const val = record[vegetationFieldName];
+                        const code = String(val);
+                        if (code === '-') return 4;
+                        if (code.startsWith('3.')) return 3;
+                        if (code.startsWith('2.')) return 2;
+                        return 0;
+                    };
+                    
+                    const likelihoodDiff = getLikelihood(b) - getLikelihood(a);
+                    if (likelihoodDiff !== 0) return likelihoodDiff;
+                    
+                    // Sort alphabetically by common name or scientific name
+                    const nameA = (a.common_name_s || a.species || '').toLowerCase();
+                    const nameB = (b.common_name_s || b.species || '').toLowerCase();
+                    return nameA.localeCompare(nameB);
+                });
+                
+                // Store field name and vegetation type for later use
+                allPlants.forEach(plant => {
+                    plant._vegetationFieldName = vegetationFieldName;
+                    plant._vegetationType = vegetationType;
+                });
+                
+                return allPlants; // Return all plants found
+                
+            } catch (error) {
+                console.error('Error fetching plant data:', error);
+                return null;
+            }
+        }
+        
+        // Function to display plant list
+        function displayPlantList(plants) {
+            if (!plants || plants.length === 0) {
+                return `
+                    <div style="font-size: 12px; color: #666; margin-top: 10px; padding: 10px; background: #f5f5f5; border-radius: 4px;">
+                        <strong>ℹ️ No Plant Data Available</strong><br><br>
+                        The Melbourne pre-colonial plant database doesn't have records for this EVC type or location.
+                        This database is most comprehensive for the Melbourne CBD and inner suburbs area.
+                    </div>
+                `;
+            }
+            
+            // Get likelihood code descriptions
+            const getLikelihoodDesc = (code) => {
+                const codeStr = String(code);
+                if (codeStr === '-') return 'Certain';
+                if (codeStr === '3.2') return 'Highly likely (prominent, >5% cover)';
+                if (codeStr === '3.1') return 'Highly likely (low cover)';
+                if (codeStr === '2.2') return 'Quite likely (may be prominent)';
+                if (codeStr === '2.1') return 'Quite likely (low cover)';
+                return code;
+            };
+            
+            const vegetationType = plants[0]._vegetationType;
+            const fieldName = plants[0]._vegetationFieldName;
+            
+            // Separate into keystone (certain/highly likely prominent) and other plants
+            const keystonePlants = plants.filter(p => {
+                const code = String(p[fieldName]);
+                return code === '-' || code === '3.2';
+            });
+            
+            const otherPlants = plants.filter(p => {
+                const code = String(p[fieldName]);
+                return code !== '-' && code !== '3.2';
+            });
+            
+            let html = '<div class="plant-list-section">';
+            
+            // Keystone species section
+            if (keystonePlants.length > 0) {
+                html += `<div style="font-weight: bold; margin-bottom: 5px; color: #2c5f2d; font-size: 14px;">
+                    ⭐ Keystone Species (${keystonePlants.length})
+                </div>`;
+                html += `<div style="font-size: 11px; color: #666; margin-bottom: 10px; background: #f0f8f0; padding: 8px; border-radius: 4px;">
+                    <strong>What are keystone species?</strong><br>
+                    These plants were <strong>certain</strong> or <strong>prominent (>5% cover)</strong> in this habitat. 
+                    This means they were visually dominant and would have made up a significant portion of the vegetation you'd see.
+                    ${keystonePlants.length > 10 ? `<br><br>With ${keystonePlants.length} keystone species, together they likely comprised the majority of the visible vegetation.` : ''}
+                </div>`;
+                
+                keystonePlants.slice(0, 10).forEach(record => {
+                    html += formatPlantItem(record, fieldName);
+                });
+                
+                if (keystonePlants.length > 10) {
+                    html += `<div style="text-align: center; margin: 10px 0;">
+                        <button onclick="showAllKeystone()" style="padding: 6px 12px; background: #2c5f2d; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;">
+                            Show all ${keystonePlants.length} keystone species
+                        </button>
+                    </div>`;
+                }
+                
+                html += `<div id="keystoneExpanded" style="display: none;">`;
+                keystonePlants.slice(10).forEach(record => {
+                    html += formatPlantItem(record, fieldName);
+                });
+                html += `</div>`;
+            }
+            
+            // Other plants section
+            if (otherPlants.length > 0) {
+                html += `<div style="font-weight: bold; margin-top: 15px; margin-bottom: 5px; color: #2c5f2d; font-size: 14px; border-top: 2px solid #e0e0e0; padding-top: 10px;">
+                    🌿 Other Likely Plants (${otherPlants.length})
+                </div>`;
+                html += `<div style="font-size: 11px; color: #666; margin-bottom: 10px;">
+                    Plants quite likely or highly likely to have occurred at lower cover
+                </div>`;
+                
+                html += `<div id="otherPlantsCollapsed">`;
+                otherPlants.slice(0, 5).forEach(record => {
+                    html += formatPlantItem(record, fieldName);
+                });
+                html += `</div>`;
+                
+                if (otherPlants.length > 5) {
+                    html += `<div style="text-align: center; margin: 10px 0;">
+                        <button onclick="showAllOther()" style="padding: 6px 12px; background: #7cb342; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;">
+                            Show all ${otherPlants.length} other species
+                        </button>
+                    </div>`;
+                    
+                    html += `<div id="otherPlantsExpanded" style="display: none;">`;
+                    otherPlants.slice(5).forEach(record => {
+                        html += formatPlantItem(record, fieldName);
+                    });
+                    html += `</div>`;
+                }
+            }
+            
+            html += `<div style="margin-top: 10px; padding: 8px; background: #fff; border-radius: 4px; font-size: 11px;">
+                <strong>Understanding Likelihood Codes:</strong><br><br>
+                <span style="background: #2c5f2d; color: white; padding: 1px 4px; border-radius: 2px; font-size: 10px;">-</span> <strong>Certain</strong> - Definitely occurred, backed by historical records<br>
+                <span style="background: #388e3c; color: white; padding: 1px 4px; border-radius: 2px; font-size: 10px;">3.2</span> <strong>Highly likely (prominent)</strong> - Very likely occurred at >5% cover (visually dominant)<br>
+                <span style="background: #66bb6a; color: white; padding: 1px 4px; border-radius: 2px; font-size: 10px;">3.1</span> <strong>Highly likely</strong> - Very likely occurred but at low cover (present but not dominant)<br>
+                <span style="background: #7cb342; color: white; padding: 1px 4px; border-radius: 2px; font-size: 10px;">2.x</span> <strong>Quite likely</strong> - Probably occurred but less certain<br><br>
+                <em>Species marked "-" or "3.2" would have been the plants you'd most readily see and notice when walking through this vegetation.</em>
+            </div>`;
+            
+            html += `<div style="margin-top: 10px; font-size: 11px; color: #666;">
+                <strong>Vegetation Type:</strong> ${vegetationType}<br>
+                <strong>Total species found:</strong> ${plants.length} (showing keystone first)
+            </div>`;
+            
+            html += '</div>';
+            return html;
+        }
+        
+        // Helper function to format individual plant items
+        function formatPlantItem(record, fieldName) {
+            const likelihoodCode = record[fieldName];
+            
+            // Use correct field names from API
+            const scientificName = record.species || 'Unknown';
+            const commonNames = record.common_name_s || '';
+            const threatFFG = record.ffg_category_of_threat || '';
+            const threatEPBC = record.epbc_category_of_threat || '';
+            
+            // Parse first common name if multiple
+            const commonName = commonNames.split(',')[0].trim();
+            
+            const isThreatened = threatFFG !== '' || threatEPBC !== '';
+            const isCertain = String(likelihoodCode) === '-' || String(likelihoodCode).startsWith('3');
+            
+            const getLikelihoodDesc = (code) => {
+                const codeStr = String(code);
+                if (codeStr === '-') return 'Certain';
+                if (codeStr === '3.2') return 'Highly likely (prominent, >5% cover)';
+                if (codeStr === '3.1') return 'Highly likely (low cover)';
+                if (codeStr === '2.2') return 'Quite likely (may be prominent)';
+                if (codeStr === '2.1') return 'Quite likely (low cover)';
+                return code;
+            };
+            
+            let html = `<div class="plant-item ${isThreatened ? 'threatened' : ''}">`;
+            html += `<strong>${commonName || scientificName}</strong>`;
+            
+            // Show likelihood badge
+            const likelihoodDesc = getLikelihoodDesc(likelihoodCode);
+            const badgeColor = String(likelihoodCode) === '-' ? '#2c5f2d' :
+                               String(likelihoodCode) === '3.2' ? '#388e3c' :
+                               String(likelihoodCode) === '3.1' ? '#66bb6a' : '#7cb342';
+            html += ` <span style="background: ${badgeColor}; color: white; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: bold;">${likelihoodCode}</span><br>`;
+            
+            if (commonName && scientificName !== commonName) {
+                html += `<span class="plant-scientific">${scientificName}</span><br>`;
+            }
+            
+            html += `<span class="plant-likelihood" style="font-size: 10px;">${likelihoodDesc}</span>`;
+            
+            if (isThreatened) {
+                html += `<div class="plant-status" style="color: #d32f2f;">`;
+                if (threatFFG) html += `⚠️ FFG: ${threatFFG}`;
+                if (threatEPBC) html += ` EPBC: ${threatEPBC}`;
+                html += `</div>`;
+            }
+            
+            html += `</div>`;
+            return html;
+        }
+        
+        // Functions to expand plant lists
+        window.showAllKeystone = function() {
+            document.getElementById('keystoneExpanded').style.display = 'block';
+            event.target.style.display = 'none';
+        };
+        
+        window.showAllOther = function() {
+            document.getElementById('otherPlantsExpanded').style.display = 'block';
+            event.target.style.display = 'none';
+        };
+        
+        // Display EVC information
+        async function displayEVCInfo(evcData, location) {
+            const resultDiv = document.getElementById('evcResult');
+            
+            if (!evcData) {
+                resultDiv.innerHTML = '<div class="evc-info">No EVC data found at this location. This may be a non-vegetated area or outside the dataset coverage.</div>';
+                return;
+            }
+            
+            let html = `
+                <div class="evc-info">
+                    <strong>📍 Location:</strong><br>
+                    ${location}<br><br>
+                    
+                    <strong>EVC ${evcData.evcCode}:</strong><br>
+                    <span style="font-size: 15px; color: #2c5f2d;">${evcData.evcName}</span><br><br>
+                    
+                    <strong>Bioregion:</strong> ${evcData.bioregion}${evcData.bioregionCode ? ` (${evcData.bioregionCode})` : ''}<br><br>
+                    
+                    <strong>Conservation Status (BCS):</strong><br>
+                    <span style="color: ${evcData.bcs === 'E' ? '#d32f2f' : evcData.bcs === 'V' ? '#f57c00' : evcData.bcs === 'D' ? '#fbc02d' : '#388e3c'};">
+                        ${evcData.bcs} - ${evcData.bcsDesc}
+                    </span><br><br>
+                    
+                    ${evcData.groupName ? `<strong>Group:</strong> ${evcData.groupName}<br>` : ''}
+                    ${evcData.subgroupName ? `<strong>Subgroup:</strong> ${evcData.subgroupName}<br><br>` : ''}
+                    
+                    ${evcData.govStatusDesc ? `<strong>Govt Status:</strong> ${evcData.govStatusDesc}<br>` : ''}
+                    ${evcData.hectares ? `<strong>Area (1750):</strong> ${evcData.hectares.toFixed(2)} hectares<br>` : ''}
+                    ${evcData.vegCode ? `<br><small style="color: #666;">Veg Code: ${evcData.vegCode}</small>` : ''}
+                </div>
+                
+                <button class="plant-list-toggle" id="plantToggle" onclick="window.loadPlants('${evcData.evc}')">
+                    🌿 Show Historic Plants for this EVC
+                </button>
+                <div id="plantListContainer" style="display: none;"></div>
+            `;
+            
+            resultDiv.innerHTML = html;
+        }
+        
+        // Store current EVC code and load plants
+        let currentEvcCode = null;
+        let plantsLoaded = false;
+        let currentPlants = null;
+        
+        // Make loadPlants globally accessible
+        window.loadPlants = async function(evcCode) {
+            const container = document.getElementById('plantListContainer');
+            const button = document.getElementById('plantToggle');
+            
+            console.log('loadPlants called with EVC:', evcCode);
+            
+            if (!container || !button) {
+                console.error('Container or button not found!');
+                return;
+            }
+            
+            // If already showing for this EVC, just toggle
+            if (container.style.display === 'block' && currentEvcCode === evcCode) {
+                container.style.display = 'none';
+                button.textContent = '🌿 Show Historic Plants for this EVC';
+                return;
+            }
+            
+            // Show and load
+            container.style.display = 'block';
+            button.textContent = '🌿 Hide Plant List';
+            
+            // If we need to load new data
+            if (currentEvcCode !== evcCode || !plantsLoaded) {
+                container.innerHTML = '<div class="loading">Loading plant data...</div>';
+                console.log('Fetching plant data for EVC:', evcCode);
+                currentPlants = await getPreColonialPlants(evcCode);
+                console.log('Plants received:', currentPlants);
+                container.innerHTML = displayPlantList(currentPlants);
+                plantsLoaded = true;
+                currentEvcCode = evcCode;
+            }
+        };
+        
+        // Legacy function for compatibility
+        async function togglePlantList() {
+            console.log('togglePlantList called (legacy)');
+            if (currentEvcCode) {
+                window.loadPlants(currentEvcCode);
+            }
+        }
+        
+        // Address search function with improved geocoding
+        async function searchAddress() {
+            const address = document.getElementById('addressInput').value;
+            const resultDiv = document.getElementById('evcResult');
+            
+            if (!address) {
+                alert('Please enter an address');
+                return;
+            }
+            
+            resultDiv.innerHTML = '<div class="loading">Searching for address...</div>';
+            
+            try {
+                let lat, lng, displayName;
+                let found = false;
+                
+                // Method 1: Try Nominatim with Victoria bounding box
+                try {
+                    const query = address.includes('Victoria') || address.includes('VIC') ? 
+                        address : `${address}, Victoria, Australia`;
+                    
+                    const nominatimUrl = `https://nominatim.openstreetmap.org/search?` +
+                        `format=json&` +
+                        `q=${encodeURIComponent(query)}&` +
+                        `countrycodes=au&` +
+                        `limit=1&` +
+                        `addressdetails=1`;
+                    
+                    const response1 = await fetch(nominatimUrl, {
+                        headers: {
+                            'User-Agent': 'VictoriaEVCFinder/1.0'
+                        }
+                    });
+                    
+                    const data1 = await response1.json();
+                    
+                    if (data1.length > 0) {
+                        const result = data1[0];
+                        lat = parseFloat(result.lat);
+                        lng = parseFloat(result.lon);
+                        
+                        // Check if within Victoria bounds
+                        if (lat >= -39.2 && lat <= -34.0 && lng >= 140.9 && lng <= 150.0) {
+                            displayName = result.display_name;
+                            found = true;
+                        }
+                    }
+                } catch (e) {
+                    console.log('Nominatim failed:', e);
+                }
+                
+                // Method 2: Try photon.komoot.io if Nominatim failed
+                if (!found) {
+                    try {
+                        const photonUrl = `https://photon.komoot.io/api/?` +
+                            `q=${encodeURIComponent(address)}&` +
+                            `limit=1&` +
+                            `bbox=140.9,-39.2,150.0,-34.0&` +
+                            `countrycodes=au`;
+                        
+                        const response2 = await fetch(photonUrl);
+                        const data2 = await response2.json();
+                        
+                        if (data2.features && data2.features.length > 0) {
+                            const coords = data2.features[0].geometry.coordinates;
+                            lng = coords[0];
+                            lat = coords[1];
+                            
+                            if (lat >= -39.2 && lat <= -34.0 && lng >= 140.9 && lng <= 150.0) {
+                                const props = data2.features[0].properties;
+                                displayName = props.name + ', ' + (props.city || props.state || 'Victoria');
+                                found = true;
+                            }
+                        }
+                    } catch (e) {
+                        console.log('Photon failed:', e);
+                    }
+                }
+                
+                if (!found) {
+                    resultDiv.innerHTML = `
+                        <div class="evc-info" style="background: #fff3cd;">
+                            <strong>⚠️ Address not found</strong><br><br>
+                            Try including:
+                            <ul style="margin: 5px 0; padding-left: 20px;">
+                                <li>Street number and name</li>
+                                <li>Suburb name</li>
+                                <li>"VIC" or "Victoria"</li>
+                            </ul>
+                            Example: "123 Collins St, Melbourne VIC"
+                        </div>
+                    `;
+                    return;
+                }
+                
+                // Remove existing marker if any
+                if (searchMarker) {
+                    map.removeLayer(searchMarker);
+                }
+                
+                // Add marker at location
+                searchMarker = L.marker([lat, lng], {
+                    icon: L.icon({
+                        iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
+                        shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
+                        iconSize: [25, 41],
+                        iconAnchor: [12, 41],
+                        popupAnchor: [1, -34],
+                        shadowSize: [41, 41]
+                    })
+                }).addTo(map);
+                
+                // Zoom to location
+                map.setView([lat, lng], 15);
+                
+                // Get EVC info
+                resultDiv.innerHTML = '<div class="loading">Getting EVC information...</div>';
+                
+                // Wait a moment for the map to load the WMS layer at this location
+                setTimeout(async () => {
+                    const evcData = await getEVCInfo(lat, lng);
+                    displayEVCInfo(evcData, displayName);
+                    
+                    // Add popup to marker
+                    if (evcData) {
+                        const statusColor = evcData.bcs === 'E' ? '#d32f2f' : 
+                                           evcData.bcs === 'V' ? '#f57c00' : 
+                                           evcData.bcs === 'D' ? '#fbc02d' : '#388e3c';
+                        
+                        const popupContent = `
+                            <div style="min-width: 200px;">
+                                <strong>${displayName}</strong><br><br>
+                                <strong style="color: #2c5f2d;">EVC ${evcData.evcCode}:</strong><br>
+                                ${evcData.evcName}<br><br>
+                                <strong>Status:</strong> <span style="color: ${statusColor}; font-weight: bold;">${evcData.bcs} - ${evcData.bcsDesc}</span>
+                            </div>
+                        `;
+                        searchMarker.bindPopup(popupContent).openPopup();
+                    } else {
+                        searchMarker.bindPopup(`<strong>${displayName}</strong><br>No EVC data available at this location`).openPopup();
+                    }
+                }, 500);
+                
+            } catch (error) {
+                console.error('Search error:', error);
+                resultDiv.innerHTML = '<div class="evc-info">Error searching address. Please try again.</div>';
+            }
+        }
+        
+        // Add click handler to identify EVC
+        map.on('click', async function(e) {
+            const lat = e.latlng.lat;
+            const lng = e.latlng.lng;
+            
+            // Show loading popup
+            const popup = L.popup()
+                .setLatLng(e.latlng)
+                .setContent('<div class="loading">Loading EVC info...</div>')
+                .openOn(map);
+            
+            // Get EVC info
+            const evcData = await getEVCInfo(lat, lng);
+            
+            if (evcData) {
+                // Log to console for debugging
+                console.log('Clicked location EVC data:', evcData);
+                
+                const statusColor = evcData.bcs === 'E' ? '#d32f2f' : 
+                                   evcData.bcs === 'V' ? '#f57c00' : 
+                                   evcData.bcs === 'D' ? '#fbc02d' : '#388e3c';
+                
+                // Update popup
+                popup.setContent(`
+                    <div style="min-width: 200px;">
+                        <strong style="color: #2c5f2d; font-size: 14px;">🌿 EVC ${evcData.evcCode}</strong><br>
+                        <strong>${evcData.evcName}</strong><br><br>
+                        
+                        <strong>Bioregion:</strong> ${evcData.bioregion}<br>
+                        <strong>Status:</strong> <span style="color: ${statusColor}; font-weight: bold;">${evcData.bcs} - ${evcData.bcsDesc}</span><br>
+                        
+                        ${evcData.groupName ? `<br><em>${evcData.groupName}</em>` : ''}
+                        ${evcData.subgroupName ? `<br><em>${evcData.subgroupName}</em>` : ''}
+                        
+                        <br><br><small style="color: #666;">
+                            ${lat.toFixed(6)}, ${lng.toFixed(6)}
+                        </small>
+                    </div>
+                `);
+                
+                // Reverse geocode to get address
+                try {
+                    const reverseGeoUrl = `https://nominatim.openstreetmap.org/reverse?` +
+                        `format=json&` +
+                        `lat=${lat}&` +
+                        `lon=${lng}&` +
+                        `zoom=18&` +
+                        `addressdetails=1`;
+                    
+                    const geoResponse = await fetch(reverseGeoUrl, {
+                        headers: {
+                            'User-Agent': 'VictoriaEVCFinder/1.0'
+                        }
+                    });
+                    
+                    if (geoResponse.ok) {
+                        const geoData = await geoResponse.json();
+                        const address = geoData.display_name || `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+                        
+                        // Update address input field
+                        document.getElementById('addressInput').value = address;
+                        
+                        // Update side panel with address
+                        await displayEVCInfo(evcData, address);
+                    } else {
+                        // Fallback to coordinates
+                        const locationText = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+                        document.getElementById('addressInput').value = locationText;
+                        await displayEVCInfo(evcData, locationText);
+                    }
+                } catch (error) {
+                    console.log('Reverse geocoding failed:', error);
+                    const locationText = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+                    document.getElementById('addressInput').value = locationText;
+                    await displayEVCInfo(evcData, locationText);
+                }
+                
+            } else {
+                popup.setContent(`
+                    <strong>No EVC data</strong><br>
+                    This location may be outside the dataset coverage or represent a non-vegetated area.<br><br>
+                    <small>Coordinates: ${lat.toFixed(6)}, ${lng.toFixed(6)}</small>
+                `);
+                
+                // Clear side panel
+                document.getElementById('evcResult').innerHTML = `
+                    <div class="evc-info">
+                        No EVC data found at this location.<br><br>
+                        <small style="color: #666;">
+                            Coordinates: ${lat.toFixed(6)}, ${lng.toFixed(6)}
+                        </small>
+                    </div>
+                `;
+            }
+        });
+        
+        // Handle Enter key in address input
+        document.getElementById('addressInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                searchAddress();
+            }
+        });
+        
+        // Reset view function
+        function resetView() {
+            map.setView([-37.8136, 144.9631], 7);
+            if (searchMarker) {
+                map.removeLayer(searchMarker);
+                searchMarker = null;
+            }
+            document.getElementById('evcResult').innerHTML = '';
+            document.getElementById('addressInput').value = '';
+            plantsLoaded = false;
+            currentPlants = null;
+            currentEvcCode = null;
+        }
+        
+        // Add scale control
+        L.control.scale({ imperial: false, metric: true }).addTo(map);
+        
+        console.log('Victoria EVC Finder initialized successfully!');
+        console.log('Available WMS layers:', Object.keys(availableLayers));
+    </script>
+</body>
+</html>
